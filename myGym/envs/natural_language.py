@@ -75,11 +75,14 @@ class GestureLanguageGenerator:
     Generates natural language commands for gesture-based TIAgo training.
 
     On every episode reset the environment calls ``generate_phrase()`` which:
-      1. Picks a random action type (pick_up, move, reach, push, point).
+      1. Picks a random action type (pick_up, move, point).
       2. Fills in a randomly chosen template with the actual object colors,
-         spatial relations, and randomised articles / synonyms.
+         shapes, spatial relations and randomised articles.
       3. Returns a metadata dict that fully describes the sentence so that
          downstream NLP models can be trained on it.
+
+    Left / right is expressed from the human's point of view (the human faces
+    the table in the −x direction, so their left is −y).
 
     Parameters:
         :param seed: (int) Seed for the random generator
@@ -87,29 +90,42 @@ class GestureLanguageGenerator:
 
     # -- phrase templates -------------------------------------------------------
     # Placeholders:
-    #   {color}      – target object color        {obj}       – object type (cube)
-    #   {ref_color}  – reference object color      {direction} – left / right
-    #   {dir_of}     – "to the left of" / …       {a} / {a2}  – random article
+    #   {color}/{obj}         – target object color / shape
+    #   {ref_color}/{ref_obj} – reference object color / shape
+    #   {direction}           – left / right (goal direction, no reference)
+    #   {dir_of}              – "to the left of" / "to the right of"
+    #   {a}                   – random article for the target (the/this/that)
     PHRASE_TEMPLATES: Dict[str, List[str]] = {
         "pick_up": [
-            "pick up this {color} {obj}",
+            "pick up {a}{color} {obj}",
             "pick up the {color} {obj}",
-            "pick up the {obj} next to the {ref_color} {obj}",
-            "pick up the {color} {obj} {dir_of} the {ref_color} {obj}",
+            "grab {a}{color} {obj}",
+            "pick up this {obj}",
+            "pick up the {obj} next to the {ref_color} {ref_obj}",
+            "pick up the {color} {obj} {dir_of} the {ref_color} {ref_obj}",
+            "grab the {obj} {dir_of} the {ref_color} {ref_obj}",
         ],
         "move": [
-            "move this {color} {obj} to the {direction}",
-            "move the {color} {obj} next to the {ref_color} {obj}",
-            "put this {color} {obj} next to the {ref_color} {obj}",
-            "put the {color} {obj} {dir_of} the {ref_color} {obj}",
+            "move {a}{color} {obj} to the {direction}",
+            "move this {obj} to the {direction}",
+            "move the {color} {obj} next to the {ref_color} {ref_obj}",
+            "put this {color} {obj} next to the {ref_color} {ref_obj}",
+            "put the {color} {obj} {dir_of} the {ref_color} {ref_obj}",
+            "place this {obj} {dir_of} the {ref_color} {ref_obj}",
         ],
         "point": [
-            "point at this {color} {obj}",
+            "point at {a}{color} {obj}",
             "point at the {color} {obj}",
-            "point at the {obj} next to the {ref_color} {obj}",
-            "point at the {obj} {dir_of} the {ref_color} {obj}",
+            "point at this {obj}",
+            "point at the {obj} next to the {ref_color} {ref_obj}",
+            "point at the {obj} {dir_of} the {ref_color} {ref_obj}",
+            "point at the {color} {obj} {dir_of} the {ref_color} {ref_obj}",
         ],
     }
+
+    # Reference object describes the target ("the cube next to the green sphere");
+    # for other actions it is the destination ("put the cube next to ...").
+    DESCRIPTOR_ACTIONS = ("pick_up", "point")
 
     DIRECTIONS = ["left", "right"]
     DIRECTION_PREPOSITIONS = ["to the left of", "to the right of"]
@@ -117,19 +133,26 @@ class GestureLanguageGenerator:
     # Reference objects in single-gesture phrases get a definite article only —
     # "this"/"that" would imply a second gesture the human doesn't make.
     REF_ARTICLES = ["the "]
-    OBJECT_TYPE = "cube"
+    OBJECT_TYPE = "cube"    # fallback shape word
+
+    # Human's left == smaller y
+    LEFT_AXIS = 1
+    LEFT_SIGN = -1
+    # Minimal lateral offset [m] for an unambiguous left/right relation
+    MIN_LATERAL_OFFSET = 0.04
 
     # Two-gesture templates: BOTH {color} and {ref_color} objects use deictic
     # articles because the human physically performs two separate pointing gestures.
     TWO_GESTURE_TEMPLATES: Dict[str, List[str]] = {
         "move_to": [
-            "first pick up this {color} {obj} then move it next to this {ref_color} {obj}",
-            "first pick up this {color} {obj} then put it next to this {ref_color} {obj}",
-            "first point at this {color} {obj} then move it to this {ref_color} {obj}",
-            "first point at this {color} {obj} then put it next to this {ref_color} {obj}",
-            "put this {color} {obj} next to this {ref_color} {obj}",
-            "move this {color} {obj} to this {ref_color} {obj}",
-            "place this {color} {obj} next to this {ref_color} {obj}",
+            "first pick up this {color} {obj} then move it next to this {ref_color} {ref_obj}",
+            "first pick up this {color} {obj} then put it next to this {ref_color} {ref_obj}",
+            "first point at this {color} {obj} then move it to this {ref_color} {ref_obj}",
+            "first point at this {color} {obj} then put it next to this {ref_color} {ref_obj}",
+            "put this {color} {obj} next to this {ref_color} {ref_obj}",
+            "move this {color} {obj} to this {ref_color} {ref_obj}",
+            "place this {color} {obj} next to this {ref_color} {ref_obj}",
+            "take this {obj} and put it next to this {ref_obj}",
         ],
     }
 
@@ -143,11 +166,36 @@ class GestureLanguageGenerator:
         color_name = cs.rgba_to_name(obj.get_color_rgba())
         return color_name if color_name else "unknown"
 
-    @staticmethod
-    def _get_spatial_relation(obj: EnvObject, ref_obj: EnvObject) -> str:
+    @classmethod
+    def _get_object_shape(cls, obj: EnvObject) -> str:
+        """Shape word of an object, derived from its URDF name (e.g. 'cube')."""
+        try:
+            name = obj.get_name()
+        except Exception:
+            name = ""
+        shape = name.split("_")[0].lower() if name else ""
+        return shape or cls.OBJECT_TYPE
+
+    @classmethod
+    def _lateral_offset(cls, obj: EnvObject, ref_obj: EnvObject) -> float:
+        """Signed offset of obj w.r.t. ref_obj along the human's left axis (>0 = left)."""
         pos = np.array(obj.get_position())
         ref_pos = np.array(ref_obj.get_position())
-        return "left" if pos[0] > ref_pos[0] else "right"
+        return float(cls.LEFT_SIGN * (pos[cls.LEFT_AXIS] - ref_pos[cls.LEFT_AXIS]))
+
+    @classmethod
+    def _get_spatial_relation(cls, obj: EnvObject, ref_obj: EnvObject) -> str:
+        """'left' if obj is to the left of ref_obj from the human's view, else 'right'."""
+        return "left" if cls._lateral_offset(obj, ref_obj) > 0 else "right"
+
+    @staticmethod
+    def _template_needs_ref(t: str) -> bool:
+        return "{ref_color}" in t or "{ref_obj}" in t
+
+    @staticmethod
+    def _nearest(obj: EnvObject, candidates: List[EnvObject]) -> EnvObject:
+        p = np.array(obj.get_position())
+        return min(candidates, key=lambda o: float(np.linalg.norm(np.array(o.get_position()) - p)))
 
     # -- public API -------------------------------------------------------------
 
@@ -156,6 +204,7 @@ class GestureLanguageGenerator:
         target_obj: EnvObject,
         all_objects: List[EnvObject],
         action_type: Optional[str] = None,
+        relational: Optional[bool] = None,
     ) -> Dict:
         """
         Generate a random natural language phrase and structured metadata.
@@ -164,59 +213,88 @@ class GestureLanguageGenerator:
             :param target_obj: (EnvObject) The object the action refers to
             :param all_objects: (List[EnvObject]) All objects currently in the scene
             :param action_type: (str, optional) Force action type; random if None
+            :param relational: (bool, optional) True → only templates that mention a
+                reference object, False → only templates without one, None → any
 
         Returns:
             :return: (dict) with keys
                 - phrase            (str)  generated sentence
-                - action_type       (str)  pick_up | move | reach | push | point
+                - action_type       (str)  pick_up | move | point
                 - target_color      (str)  color name of target object
+                - target_shape      (str)  shape name of target object
                 - target_position   (list) [x, y, z]
                 - ref_color         (str|None)  color of reference object
+                - ref_shape         (str|None)  shape of reference object
                 - ref_position      (list|None) [x, y, z] of reference object
+                - ref_index         (int)  index of reference in all_objects (-1 = none)
+                - ref_role          (str|None)  "descriptor" | "destination"
                 - direction         (str|None)  left / right
                 - tokens            (list) whitespace-split tokens
-                - object_type       (str)  e.g. "cube"
+                - object_type       (str)  target shape (kept for compatibility)
                 - num_tokens        (int)  len(tokens)
         """
         if action_type is None:
             action_type = str(self.rng.choice(list(self.PHRASE_TEMPLATES.keys())))
 
         templates = self.PHRASE_TEMPLATES[action_type]
-        target_color = self._get_object_color(target_obj)
-        target_pos = list(target_obj.get_position())
+        others = [o for o in all_objects if o is not target_obj]
+        ref_role = "descriptor" if action_type in self.DESCRIPTOR_ACTIONS else "destination"
 
-        # reference object (any object that is not the target)
-        other_objects = [o for o in all_objects if o is not target_obj]
-        ref_obj = self.rng.choice(other_objects) if other_objects else None
-        ref_color = self._get_object_color(ref_obj) if ref_obj else None
-        ref_pos = list(ref_obj.get_position()) if ref_obj else None
+        # Descriptor {dir_of} needs an object clearly to the left / right of the target
+        lateral_refs = [o for o in others
+                        if abs(self._lateral_offset(target_obj, o)) >= self.MIN_LATERAL_OFFSET]
 
-        # spatial direction
-        if ref_obj is not None:
-            direction = self._get_spatial_relation(target_obj, ref_obj)
-        else:
+        def usable(t: str) -> bool:
+            needs_ref = self._template_needs_ref(t)
+            if relational is True and not needs_ref:
+                return False
+            if relational is False and needs_ref:
+                return False
+            if needs_ref and not others:
+                return False
+            if "{dir_of}" in t and ref_role == "descriptor" and not lateral_refs:
+                return False
+            return True
+
+        candidates = [t for t in templates if usable(t)]
+        if not candidates:
+            candidates = [f"{action_type.replace('_', ' ')} {{a}}{{color}} {{obj}}"]
+        template = str(self.rng.choice(candidates))
+
+        # Reference object according to the template
+        ref_obj = None
+        direction = None
+        if self._template_needs_ref(template):
+            if ref_role == "descriptor":
+                if "{dir_of}" in template:
+                    ref_obj = lateral_refs[int(self.rng.integers(len(lateral_refs)))]
+                    direction = self._get_spatial_relation(target_obj, ref_obj)
+                else:  # "next to" → nearest neighbour
+                    ref_obj = self._nearest(target_obj, others)
+            else:  # destination: any other object
+                ref_obj = others[int(self.rng.integers(len(others)))]
+                if "{dir_of}" in template:
+                    direction = str(self.rng.choice(self.DIRECTIONS))
+        elif "{direction}" in template:
             direction = str(self.rng.choice(self.DIRECTIONS))
-        dir_of = self.DIRECTION_PREPOSITIONS[self.DIRECTIONS.index(direction)]
 
-        # filter templates that need a reference when none is available
-        usable = [t for t in templates
-                  if ref_obj is not None or
-                  ("{ref_color}" not in t and "{dir_of}" not in t and "{a2}" not in t)]
-        if not usable:
-            usable = [f"{action_type.replace('_', ' ')} {{a}}{{color}} {{obj}}"]
+        dir_of = self.DIRECTION_PREPOSITIONS[self.DIRECTIONS.index(direction)] if direction else ""
 
-        template = str(self.rng.choice(usable))
-        a  = str(self.rng.choice(self.ARTICLES))      # target — deictic ok
-        a2 = str(self.rng.choice(self.REF_ARTICLES))  # reference — always "the"
+        target_color = self._get_object_color(target_obj)
+        target_shape = self._get_object_shape(target_obj)
+        ref_color = self._get_object_color(ref_obj) if ref_obj is not None else None
+        ref_shape = self._get_object_shape(ref_obj) if ref_obj is not None else None
+        ref_index = next((i for i, o in enumerate(all_objects) if o is ref_obj), -1)
 
+        a = str(self.rng.choice(self.ARTICLES))      # target — deictic ok
         phrase = template.format(
             color=target_color,
-            obj=self.OBJECT_TYPE,
+            obj=target_shape,
             ref_color=ref_color or "",
-            direction=direction,
+            ref_obj=ref_shape or "",
+            direction=direction or "",
             dir_of=dir_of,
             a=a,
-            a2=a2,
         )
         phrase = re.sub(r" +", " ", phrase).strip()
         tokens = phrase.split()
@@ -225,12 +303,16 @@ class GestureLanguageGenerator:
             "phrase": phrase,
             "action_type": action_type,
             "target_color": target_color,
-            "target_position": target_pos,
+            "target_shape": target_shape,
+            "target_position": list(target_obj.get_position()),
             "ref_color": ref_color,
-            "ref_position": ref_pos,
+            "ref_shape": ref_shape,
+            "ref_position": list(ref_obj.get_position()) if ref_obj is not None else None,
+            "ref_index": ref_index,
+            "ref_role": ref_role if ref_obj is not None else None,
             "direction": direction,
             "tokens": tokens,
-            "object_type": self.OBJECT_TYPE,
+            "object_type": target_shape,
             "num_tokens": len(tokens),
         }
 
@@ -265,12 +347,13 @@ class GestureLanguageGenerator:
 
         Parameters:
             :param target_obj:  (EnvObject) Object the first gesture points at
-            :param ref_obj:     (EnvObject) Object the second gesture points at
-            :param action_type: (str, optional) "move_to" | "push_to"; random if None
+            :param ref_obj:     (EnvObject) Object the second gesture points at (destination)
+            :param action_type: (str, optional) key of TWO_GESTURE_TEMPLATES; random if None
 
         Returns:
-            :return: (dict) with keys phrase, action_type, target_color,
-                     ref_color, target_position, ref_position, tokens, num_tokens
+            :return: (dict) with keys phrase, action_type, target_color, target_shape,
+                     ref_color, ref_shape, target_position, ref_position, ref_role,
+                     tokens, num_tokens, num_gestures
         """
         if action_type is None:
             action_type = str(self.rng.choice(list(self.TWO_GESTURE_TEMPLATES.keys())))
@@ -279,12 +362,15 @@ class GestureLanguageGenerator:
         template  = str(self.rng.choice(templates))
 
         target_color = self._get_object_color(target_obj)
+        target_shape = self._get_object_shape(target_obj)
         ref_color    = self._get_object_color(ref_obj)
+        ref_shape    = self._get_object_shape(ref_obj)
 
         phrase = template.format(
             color=target_color,
+            obj=target_shape,
             ref_color=ref_color,
-            obj=self.OBJECT_TYPE,
+            ref_obj=ref_shape,
         )
         phrase = re.sub(r" +", " ", phrase).strip()
         tokens = phrase.split()
@@ -293,9 +379,13 @@ class GestureLanguageGenerator:
             "phrase":           phrase,
             "action_type":      action_type,
             "target_color":     target_color,
+            "target_shape":     target_shape,
             "ref_color":        ref_color,
+            "ref_shape":        ref_shape,
             "target_position":  list(target_obj.get_position()),
             "ref_position":     list(ref_obj.get_position()),
+            "ref_role":         "destination",
+            "object_type":      target_shape,
             "tokens":           tokens,
             "num_tokens":       len(tokens),
             "num_gestures":     2,

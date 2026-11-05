@@ -416,7 +416,7 @@ class GymEnv(CameraEnv):
                         # Human randomly selects and points at one cube
                         if hasattr(self, 'human') and goal_objects:
                             selected_goal, _ = self.human.select_random_target_and_point(
-                                goal_objects, num_targets=3
+                                goal_objects, num_targets=len(goal_objects)
                             )
                             self.human_target_object = selected_goal
 
@@ -782,38 +782,34 @@ class GymEnv(CameraEnv):
 
     def _spawn_gesture_cubes(self) -> List[EnvObject]:
         """
-        Spawn 3 cubes with different colors for the gesture-based task.
-        Removes any existing gesture cubes first.
+        Spawn one object per task_objects["goal"] entry (at least 3), each with a
+        distinct color. Removes any existing gesture objects first.
 
         Returns:
-            :return: (List[EnvObject]) List of spawned cube objects
+            :return: (List[EnvObject]) List of spawned objects
         """
         # Remove existing gesture cubes if any
         self._remove_gesture_cubes()
 
-        # Define the 3 cube colors (red, green, blue for clear distinction)
-        cube_colors = [
-            cs.name_to_rgba("red"),
-            cs.name_to_rgba("green"),
-            cs.name_to_rgba("cyan")
-        ]
-
         # Get the object definitions from task_objects_dict
-        if isinstance(self.task_objects_dict, dict) and "goal" in self.task_objects_dict:
+        if isinstance(self.task_objects_dict, dict) and self.task_objects_dict.get("goal"):
             goal_objects = self.task_objects_dict["goal"]
         else:
             # Default cube configuration if not specified
             goal_objects = [
                 {"obj_name": "cube", "fixed": 0, "rand_rot": 0, "sampling_area": self.objects_area_borders}
             ] * 3
+        n_objects = max(3, len(goal_objects))
+
+        # Distinct colors, red, green and cyan first
+        palette = ["red", "green", "cyan"] + [c for c in cs.OPAQUE_COLOR_DICT.keys()
+                                              if c not in ("red", "green", "cyan")]
+        cube_colors = [cs.name_to_rgba(palette[i % len(palette)]) for i in range(n_objects)]
 
         spawned_cubes = []
         for i, color in enumerate(cube_colors):
-            # Get object info (cycle through available objects if less than 3)
-            if i < len(goal_objects):
-                obj_info = copy.deepcopy(goal_objects[i])
-            else:
-                obj_info = copy.deepcopy(goal_objects[0])
+            # Get object info (cycle through available objects if fewer than n_objects)
+            obj_info = copy.deepcopy(goal_objects[i % len(goal_objects)])
 
             # Get URDF path
             urdf = self._get_urdf_filename(obj_info["obj_name"])
@@ -821,7 +817,7 @@ class GymEnv(CameraEnv):
                 urdf = self._get_urdf_filename("cube")  # Fallback to cube
             obj_info["urdf"] = urdf
 
-            # Spawn the cube
+            # Spawn the object
             cube = self._place_object(obj_info)
             cube.set_color(color)
             spawned_cubes.append(cube)

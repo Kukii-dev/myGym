@@ -1,39 +1,66 @@
 """
 Dataset and vocabulary utilities for the Reasoner module.
 
-JSON dataset schema (list of samples):
+JSON dataset schema — a plain list of samples (legacy) or
+``{"meta": {...}, "samples": [...]}`` as written by generate_dataset.py:
 ```json
-[
-  {
-    "pose": [[x,y,z], ...],              // K joints, 3 coords each
-    "objects": [                          // N objects in the scene
-      {
-        "position": [x, y, z],
-        "orientation": [roll, pitch, yaw],
-        "size": "small",
-        "color": "red",
-        "shape": "cube",
-        "texture": "smooth"
-      }, ...
-    ],
-    "instruction": "pick up the red cube",
-    "target_object_idx": 0,              // index into `objects`
-    "action_sequence": ["A", "G", "M", "D", "W"]
-  }, ...
-]
+{
+  "meta": {
+    "joint_names":      ["base", "head", ...],     // K pose points
+    "skeleton_parents": [-1, 0, 0, 2, ...]         // parent pose index per point
+  },
+  "samples": [
+    {
+      "poses": [[[x,y,z], ...], ...],      // T gesture frames x K joints (legacy: "pose": K x 3)
+      "objects": [
+        {"position": [x, y, z], "orientation": [roll, pitch, yaw],
+         "size": "small", "color": "red", "shape": "cube", "texture": "smooth"}, ...
+      ],
+      "instruction": "pick up the red cube",
+      "target_object_idx": 0,
+      "reference_object_idx": -1,          // reference / destination object (-1 = none)
+      "action_sequence": ["A", "G", "M", "D", "W"],
+      "complexity": 1
+    }, ...
+  ]
+}
 ```
 """
 
 import json
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import torch
+import torch.nn.functional as F
 from torch.utils.data import Dataset
+
+# Embedded object attributes, in obj_cat column order
+OBJECT_CATEGORICAL_PROPS = ["color", "shape", "size", "texture"]
+
+
+def load_dataset_file(json_path: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Return (samples, meta) for both dataset formats."""
+    with open(json_path) as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        return data["samples"], data.get("meta", {})
+    return data, {}
+
+
+def build_skeleton_adjacency(parents: Optional[List[int]], num_joints: int) -> torch.Tensor:
+    """Symmetric (K, K) skeleton adjacency from a parent list (fully connected if None)."""
+    if not parents:
+        return torch.ones(num_joints, num_joints)
+    adj = torch.zeros(num_joints, num_joints)
+    for child, parent in enumerate(parents[:num_joints]):
+        if 0 <= parent < num_joints:
+            adj[child, parent] = 1.0
+            adj[parent, child] = 1.0
+    return adj
 
 
 # ---------------------------------------------------------------------------
-# Vocabulary helpers
+# Vocabulary
 # ---------------------------------------------------------------------------
 
 class Vocabulary:
@@ -48,11 +75,8 @@ class Vocabulary:
     def __init__(self, tokens: Optional[List[str]] = None):
         self.token2id: Dict[str, int] = {}
         self.id2token: Dict[int, str] = {}
-        for tok in self.SPECIAL_TOKENS:
+        for tok in self.SPECIAL_TOKENS + list(tokens or []):
             self._add(tok)
-        if tokens:
-            for tok in tokens:
-                self._add(tok)
 
     def _add(self, token: str) -> int:
         if token not in self.token2id:
@@ -83,68 +107,6 @@ class Vocabulary:
     def __len__(self) -> int:
         return len(self.token2id)
 
-    def save(self, path: str):
-        with open(path, "w") as f:
-            json.dump(self.token2id, f)
-
-    @classmethod
-    def load(cls, path: str) -> "Vocabulary":
-        v = cls()
-        with open(path) as f:
-            v.token2id = json.load(f)
-        v.id2token = {i: t for t, i in v.token2id.items()}
-        return v
-
-
-# ---------------------------------------------------------------------------
-# Categorical property embedder
-# ---------------------------------------------------------------------------
-
-class PropertyEmbedder:
-    """
-    Maps categorical object properties (size, color, shape, texture) to
-    fixed-length vectors via simple lookup tables built from training data.
-    """
-
-    PROPERTIES = ["size", "color", "shape", "texture"]
-
-    def __init__(self):
-        self.vocabs: Dict[str, Vocabulary] = {
-            p: Vocabulary() for p in self.PROPERTIES
-        }
-
-    def fit(self, objects_list: List[List[Dict]]):
-        for objects in objects_list:
-            for obj in objects:
-                for prop in self.PROPERTIES:
-                    val = obj.get(prop, "unknown")
-                    self.vocabs[prop]._add(val)
-
-    def encode_object(self, obj: Dict) -> List[float]:
-        """Returns [x,y,z, roll,pitch,yaw, size_id, color_id, shape_id, texture_id]."""
-        pos = obj.get("position", [0.0, 0.0, 0.0])
-        ori = obj.get("orientation", [0.0, 0.0, 0.0])
-        cats = []
-        for prop in self.PROPERTIES:
-            val = obj.get(prop, "unknown")
-            cats.append(float(self.vocabs[prop].token2id.get(val, 0)))
-        return pos + ori + cats
-
-    def save(self, path: str):
-        data = {p: v.token2id for p, v in self.vocabs.items()}
-        with open(path, "w") as f:
-            json.dump(data, f)
-
-    @classmethod
-    def load(cls, path: str) -> "PropertyEmbedder":
-        pe = cls()
-        with open(path) as f:
-            data = json.load(f)
-        for prop, mapping in data.items():
-            pe.vocabs[prop].token2id = mapping
-            pe.vocabs[prop].id2token = {i: t for t, i in mapping.items()}
-        return pe
-
 
 # ---------------------------------------------------------------------------
 # Dataset
@@ -152,17 +114,15 @@ class PropertyEmbedder:
 
 class ReasonerDataset(Dataset):
     """
-    PyTorch dataset that loads the reasoner JSON file.
-
     Args:
         json_path:        path to the JSON dataset
-        lang_vocab:       Vocabulary for language tokens (built if None)
-        action_vocab:     Vocabulary for action tokens (built if None)
-        prop_embedder:    PropertyEmbedder (built if None)
+        lang_vocab:       language vocabulary (built if None); it also contains every
+                          object attribute value, so words and attributes share embeddings
+        action_vocab:     action vocabulary (built if None)
         max_objects:      pad / truncate object list to this length
         max_lang_tokens:  pad / truncate language tokens
-        max_action_len:   pad / truncate action sequence
-        num_joints:       expected skeleton joint count
+        max_action_len:   pad / truncate action sequence (incl. START/END)
+        num_joints:       skeleton joint count; None → inferred from the data
     """
 
     def __init__(
@@ -170,158 +130,112 @@ class ReasonerDataset(Dataset):
         json_path: str,
         lang_vocab: Optional[Vocabulary] = None,
         action_vocab: Optional[Vocabulary] = None,
-        prop_embedder: Optional[PropertyEmbedder] = None,
         max_objects: int = 16,
         max_lang_tokens: int = 32,
         max_action_len: int = 16,
-        num_joints: int = 18,
+        num_joints: Optional[int] = None,
     ):
         super().__init__()
-        with open(json_path) as f:
-            self.raw_data: List[Dict[str, Any]] = json.load(f)
-
+        self.raw_data, self.meta = load_dataset_file(json_path)
         self.max_objects = max_objects
         self.max_lang_tokens = max_lang_tokens
         self.max_action_len = max_action_len
-        self.num_joints = num_joints
-
-        # Build vocabularies from data if not provided
-        if prop_embedder is None:
-            prop_embedder = PropertyEmbedder()
-            prop_embedder.fit([s["objects"] for s in self.raw_data])
-        self.prop_embedder = prop_embedder
+        self.num_joints = num_joints or (len(self._frames(self.raw_data[0])[0]) if self.raw_data else 18)
 
         if lang_vocab is None:
-            lang_tokens_set: set = set()
+            words = set()
             for s in self.raw_data:
-                lang_tokens_set.update(s["instruction"].lower().split())
-            lang_vocab = Vocabulary(sorted(lang_tokens_set))
+                words.update(s["instruction"].lower().split())
+                words.update(str(o[p]).lower() for o in s["objects"]
+                             for p in OBJECT_CATEGORICAL_PROPS if o.get(p))
+            lang_vocab = Vocabulary(sorted(words))
         self.lang_vocab = lang_vocab
 
         if action_vocab is None:
-            action_tokens_set: set = set()
-            for s in self.raw_data:
-                action_tokens_set.update(s["action_sequence"])
-            action_vocab = Vocabulary(sorted(action_tokens_set))
+            action_vocab = Vocabulary(sorted({a for s in self.raw_data for a in s["action_sequence"]}))
         self.action_vocab = action_vocab
+
+    @property
+    def skeleton_parents(self) -> Optional[List[int]]:
+        return self.meta.get("skeleton_parents")
+
+    @property
+    def joint_names(self) -> Optional[List[str]]:
+        return self.meta.get("joint_names")
+
+    def adjacency(self) -> torch.Tensor:
+        return build_skeleton_adjacency(self.skeleton_parents, self.num_joints)
 
     def __len__(self) -> int:
         return len(self.raw_data)
 
-    def _pad_single_pose(self, raw: List[List[float]]) -> List[List[float]]:
-        """Pad / truncate one pose frame to num_joints."""
-        if len(raw) < self.num_joints:
-            raw = raw + [[0.0, 0.0, 0.0]] * (self.num_joints - len(raw))
-        return raw[: self.num_joints]
+    @staticmethod
+    def _frames(sample: Dict[str, Any]) -> List[List[List[float]]]:
+        """Pose frames (T, K, 3); legacy samples have a single `pose` (K, 3)."""
+        return sample["poses"] if "poses" in sample else [sample["pose"]]
+
+    @staticmethod
+    def _pad(ids: List[int], length: int, pad_id: int) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Pad / truncate to length; returns (ids, mask with True = padding)."""
+        n = min(len(ids), length)
+        mask = torch.zeros(length, dtype=torch.bool)
+        mask[n:] = True
+        return torch.tensor(ids[:n] + [pad_id] * (length - n), dtype=torch.long), mask
 
     def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
         sample = self.raw_data[idx]
+        K = self.num_joints
 
-        # --- Pose: (T, K, 3) where T=1 (single gesture) or T=2 (dual gesture) ---
-        # Supports both old `pose` field (single frame) and new `poses` field.
-        if "poses" in sample:
-            frames = [self._pad_single_pose(f) for f in sample["poses"]]
-        else:
-            frames = [self._pad_single_pose(sample["pose"])]
-        pose_t = torch.tensor(frames, dtype=torch.float32)  # (T, K, 3)
+        frames = [(f + [[0.0, 0.0, 0.0]] * K)[:K] for f in self._frames(sample)]
 
-        # --- Objects ---
-        # Continuous: (N, 6)  — [x, y, z, roll, pitch, yaw]
-        # Categorical: (N, 2) — [color_id, shape_id] using *language* vocab IDs
-        # so that "green" in the instruction and "green" as a color share the
-        # same embedding representation in the model.
-        obj_cont = []
-        obj_cat  = []
-        unk_id   = self.lang_vocab.token2id[Vocabulary.UNK]
-        for obj in sample["objects"][: self.max_objects]:
-            pos = obj.get("position",    [0.0, 0.0, 0.0])
-            ori = obj.get("orientation", [0.0, 0.0, 0.0])
-            obj_cont.append(pos + ori)
-            color_id = self.lang_vocab.token2id.get(obj.get("color", ""), unk_id)
-            shape_id = self.lang_vocab.token2id.get(obj.get("shape", ""), unk_id)
-            obj_cat.append([color_id, shape_id])
-        n_real = len(obj_cont)
-        pad_id = self.lang_vocab.pad_id
-        while len(obj_cont) < self.max_objects:
-            obj_cont.append([0.0] * 6)
-            obj_cat.append([pad_id, pad_id])
-        objects_t = torch.tensor(obj_cont, dtype=torch.float32)  # (N, 6)
-        obj_cat_t = torch.tensor(obj_cat,  dtype=torch.long)     # (N, 2)
-        obj_mask  = torch.zeros(self.max_objects, dtype=torch.bool)
-        obj_mask[n_real:] = True
+        # Objects: continuous (N, 6) and categorical ids in the language vocab (N, 4)
+        objs = sample["objects"][: self.max_objects]
+        n_obj = len(objs)
+        obj_cont = [list(o.get("position", [0.0] * 3)) + list(o.get("orientation", [0.0] * 3))
+                    for o in objs]
+        obj_cat = [self.lang_vocab.encode([str(o.get(p, "")).lower() for p in OBJECT_CATEGORICAL_PROPS])
+                   for o in objs]
+        n_pad = self.max_objects - n_obj
+        obj_cont += [[0.0] * 6] * n_pad
+        obj_cat += [[self.lang_vocab.pad_id] * len(OBJECT_CATEGORICAL_PROPS)] * n_pad
+        obj_mask = torch.zeros(self.max_objects, dtype=torch.bool)
+        obj_mask[n_obj:] = True
 
-        # --- Language tokens ---
-        words = sample["instruction"].lower().split()
-        lang_ids = self.lang_vocab.encode(words)
-        n_lang = min(len(lang_ids), self.max_lang_tokens)
-        lang_padded = lang_ids[:n_lang] + [self.lang_vocab.pad_id] * (
-            self.max_lang_tokens - n_lang
-        )
-        lang_t = torch.tensor(lang_padded, dtype=torch.long)
-        lang_mask = torch.zeros(self.max_lang_tokens, dtype=torch.bool)
-        lang_mask[n_lang:] = True
+        lang_t, lang_mask = self._pad(self.lang_vocab.encode(sample["instruction"].lower().split()),
+                                      self.max_lang_tokens, self.lang_vocab.pad_id)
+        action_ids = ([self.action_vocab.start_id] + self.action_vocab.encode(sample["action_sequence"])
+                      + [self.action_vocab.end_id])
+        action_t, action_mask = self._pad(action_ids, self.max_action_len, self.action_vocab.pad_id)
 
-        # --- Target object index ---
-        target_t = torch.tensor(sample["target_object_idx"], dtype=torch.long)
-
-        # --- Reference object index (-1 means single-gesture episode) ---
         ref_idx = sample.get("reference_object_idx", -1)
-        ref_t   = torch.tensor(ref_idx, dtype=torch.long)
-
-        # --- Action sequence (with START / END) ---
-        raw_actions = sample["action_sequence"]
-        action_ids = (
-            [self.action_vocab.start_id]
-            + self.action_vocab.encode(raw_actions)
-            + [self.action_vocab.end_id]
-        )
-        n_act = min(len(action_ids), self.max_action_len)
-        action_padded = action_ids[:n_act] + [self.action_vocab.pad_id] * (
-            self.max_action_len - n_act
-        )
-        action_t    = torch.tensor(action_padded, dtype=torch.long)
-        action_mask = torch.zeros(self.max_action_len, dtype=torch.bool)
-        action_mask[n_act:] = True
+        if ref_idx is None or ref_idx >= n_obj:
+            ref_idx = -1
 
         return {
-            "pose":         pose_t,       # (T, K, 3) — T=1 or T=2
-            "objects":      objects_t,    # (max_objects, 6)  continuous
-            "obj_cat":      obj_cat_t,    # (max_objects, 2)  int [color_id, shape_id]
-            "obj_mask":     obj_mask,     # (max_objects,)
-            "lang_tokens":  lang_t,       # (max_lang_tokens,)
-            "lang_mask":    lang_mask,    # (max_lang_tokens,)
-            "target_idx":   target_t,     # scalar
-            "ref_idx":      ref_t,        # scalar (-1 = single gesture)
-            "action_input": action_t,     # (max_action_len,)
-            "action_mask":  action_mask,  # (max_action_len,)
+            "pose":         torch.tensor(frames, dtype=torch.float32),   # (T, K, 3)
+            "objects":      torch.tensor(obj_cont, dtype=torch.float32),
+            "obj_cat":      torch.tensor(obj_cat, dtype=torch.long),
+            "obj_mask":     obj_mask,
+            "lang_tokens":  lang_t,
+            "lang_mask":    lang_mask,
+            "target_idx":   torch.tensor(sample["target_object_idx"], dtype=torch.long),
+            "ref_idx":      torch.tensor(ref_idx, dtype=torch.long),
+            "action_input": action_t,
+            "action_mask":  action_mask,
+            "complexity":   torch.tensor(int(sample.get("complexity", 0)), dtype=torch.long),
+            "index":        torch.tensor(idx, dtype=torch.long),
         }
-
-    def get_action_target(self, action_input: torch.Tensor) -> torch.Tensor:
-        """Shift action_input left by 1 to create teacher-forcing targets."""
-        target = action_input.clone()
-        target[..., :-1] = action_input[..., 1:]
-        target[..., -1] = self.action_vocab.pad_id
-        return target
 
 
 def collate_fn(batch: List[Dict[str, torch.Tensor]]) -> Dict[str, torch.Tensor]:
     """
-    Custom collate that pads the pose temporal dimension so batches with
-    mixed single-gesture (T=1) and dual-gesture (T=2) samples can be
-    stacked into a single (B, T_max, K, 3) tensor.
+    Pads the gesture dimension so single (T=1) and two-gesture (T=2) samples
+    stack into (B, T_max, K, 3); pose_mask (B, T_max) is True for padded frames.
     """
-    T_max = max(item["pose"].shape[0] for item in batch)
-    K     = batch[0]["pose"].shape[1]
-
-    padded_poses = []
-    for item in batch:
-        T = item["pose"].shape[0]
-        if T < T_max:
-            pad = torch.zeros(T_max - T, K, 3)
-            padded_poses.append(torch.cat([item["pose"], pad], dim=0))
-        else:
-            padded_poses.append(item["pose"])
-
+    lengths = [item["pose"].shape[0] for item in batch]
+    T_max = max(lengths)
     result = {k: torch.stack([item[k] for item in batch]) for k in batch[0] if k != "pose"}
-    result["pose"] = torch.stack(padded_poses)   # (B, T_max, K, 3)
+    result["pose"] = torch.stack([F.pad(item["pose"], (0, 0, 0, 0, 0, T_max - T))
+                                  for item, T in zip(batch, lengths)])
+    result["pose_mask"] = torch.arange(T_max)[None, :] >= torch.tensor(lengths)[:, None]
     return result

@@ -1,201 +1,111 @@
 """
-Inference script for the Reasoner module.
-
-Loads a trained checkpoint and runs predictions on samples from a dataset,
-printing the instruction, objects, ground-truth target, and model prediction.
+Inference script for the Reasoner module: prints the instruction, objects,
+ground truth and prediction (target, reference, action sequence) per sample.
 
 Usage:
-    python -m myGym.reasoner.infer \
-        --checkpoint reasoner_checkpoints/best_reasoner.pt \
-        --data myGym/reasoner/dataset.json \
-        --n 20 \
-        --split val        # 'val', 'train', or 'all'
-
-Options:
-    --n         Number of samples to evaluate (default 20, 0 = all)
-    --split     Which split to sample from (default: val)
-    --seed      Random seed for sample selection (default: 0)
+    python -m myGym.reasoner.infer \\
+        --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \\
+        --data myGym/reasoner/dataset.json \\
+        --n 20 \\
+        --split val        # 'val', 'train' (same split as training) or 'all'
 """
 
 import argparse
-import json
 import random
-import sys
-from pathlib import Path
 
 import torch
-from torch.utils.data import DataLoader, Subset, random_split
+from torch.utils.data import DataLoader, Subset
 
-from myGym.reasoner.dataset import ReasonerDataset, Vocabulary, collate_fn
-from myGym.reasoner.model import ReasonerModel
+from myGym.reasoner.dataset import ReasonerDataset, Vocabulary, build_skeleton_adjacency, collate_fn
 
 
 def load_checkpoint(ckpt_path: str):
-    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    return ckpt
+    return torch.load(ckpt_path, map_location="cpu", weights_only=False)
+
+
+def _vocab_from(mapping) -> Vocabulary:
+    v = Vocabulary()
+    v.token2id = dict(mapping)
+    v.id2token = {i: t for t, i in v.token2id.items()}
+    return v
 
 
 def build_model_from_ckpt(ckpt, device):
+    """Rebuild model + vocabularies from a checkpoint written by train.py."""
+    from myGym.reasoner.train import build_model
+
     cfg = ckpt["config"]
+    lang_vocab = _vocab_from(ckpt["lang_vocab"])
+    action_vocab = _vocab_from(ckpt["action_vocab"])
+    adjacency = build_skeleton_adjacency(ckpt.get("skeleton_parents"), cfg["num_joints"])
 
-    # Reconstruct vocabularies from checkpoint
-    lang_vocab   = Vocabulary()
-    lang_vocab.token2id = ckpt["lang_vocab"]
-    lang_vocab.id2token = {i: t for t, i in lang_vocab.token2id.items()}
-
-    action_vocab = Vocabulary()
-    action_vocab.token2id = ckpt["action_vocab"]
-    action_vocab.id2token = {i: t for t, i in action_vocab.token2id.items()}
-
-    cat_embed_dim = cfg.get("cat_embed_dim") or cfg.get("d_model", 128)
-
-    model = ReasonerModel(
-        num_joints       = cfg["num_joints"],
-        lang_vocab_size  = len(lang_vocab),
-        cat_embed_dim    = cat_embed_dim,
-        action_vocab_size= len(action_vocab),
-        d_model          = cfg["d_model"],
-        n_heads          = cfg["n_heads"],
-        max_objects      = cfg["max_objects"],
-        max_action_len   = cfg["max_action_len"],
-        max_seq_len      = cfg["max_lang_tokens"],
-        pad_token_id     = action_vocab.pad_id,
-    ).to(device)
-
+    model = build_model(cfg, len(lang_vocab), len(action_vocab), action_vocab.pad_id, adjacency)
     model.load_state_dict(ckpt["model_state_dict"])
-    model.eval()
+    model.to(device).eval()
     return model, lang_vocab, action_vocab, cfg
 
 
-def decode_action_seq(seq_ids, action_vocab):
-    tokens = action_vocab.decode(seq_ids)
-    return [t for t in tokens if t not in (
-        Vocabulary.PAD, Vocabulary.START, Vocabulary.END
-    )]
+def load_eval_dataset(path: str, lang_vocab, action_vocab, cfg) -> ReasonerDataset:
+    return ReasonerDataset(
+        json_path=path, lang_vocab=lang_vocab, action_vocab=action_vocab,
+        max_objects=cfg["max_objects"], max_lang_tokens=cfg["max_lang_tokens"],
+        max_action_len=cfg["max_action_len"], num_joints=cfg["num_joints"],
+    )
 
 
 def run_inference(args):
+    from myGym.reasoner.train import predict_loader, split_dataset
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Device : {device}")
-
-    print(f"Loading checkpoint: {args.checkpoint}")
-    ckpt  = load_checkpoint(args.checkpoint)
+    ckpt = load_checkpoint(args.checkpoint)
     model, lang_vocab, action_vocab, cfg = build_model_from_ckpt(ckpt, device)
+    print(f"Checkpoint: {args.checkpoint} (epoch {ckpt.get('epoch', '?')}), device: {device}\n")
 
-    val_metrics = ckpt.get("val_metrics", {})
-    print(f"Checkpoint epoch : {ckpt.get('epoch', '?')}")
-    if val_metrics:
-        print(f"Saved val metrics: obj_acc={val_metrics.get('obj_accuracy', '?'):.3f}  "
-              f"lev={val_metrics.get('action_levenshtein', '?'):.2f}")
-    print()
+    dataset = load_eval_dataset(args.data, lang_vocab, action_vocab, cfg)
+    train_ds, val_ds = split_dataset(dataset, cfg.get("val_split", 0.15), cfg.get("split_seed", 0))
+    indices = {"val": val_ds.indices, "train": train_ds.indices}.get(args.split, range(len(dataset)))
+    indices = list(indices)
+    random.Random(args.seed).shuffle(indices)
+    if args.n > 0:
+        indices = indices[:args.n]
 
-    # Load dataset with vocabularies from checkpoint
-    dataset = ReasonerDataset(
-        json_path      = args.data,
-        lang_vocab     = lang_vocab,
-        action_vocab   = action_vocab,
-        max_objects    = cfg["max_objects"],
-        max_lang_tokens= cfg["max_lang_tokens"],
-        max_action_len = cfg["max_action_len"],
-        num_joints     = cfg["num_joints"],
-    )
+    loader = DataLoader(Subset(dataset, indices), batch_size=64, collate_fn=collate_fn)
+    records = predict_loader(model, loader, device, action_vocab)
 
-    # Split into train/val the same way training did
-    val_size   = max(1, int(len(dataset) * cfg.get("val_split", 0.15)))
-    train_size = len(dataset) - val_size
-    rng        = torch.Generator().manual_seed(0)  # same seed as training
-    train_ds, val_ds = random_split(dataset, [train_size, val_size], generator=rng)
+    print(f"{'─' * 72}\nSplit: {args.split}  |  Samples: {len(records)}\n{'─' * 72}")
+    for r in records:
+        raw = dataset.raw_data[r["index"]]
+        objs = [f"{o['color']} {o['shape']}" for o in raw["objects"]]
+        name = lambda j: objs[j] if 0 <= j < len(objs) else "none"
+        ok = (r["target_pred"] == r["target_gt"] and r["ref_pred"] == r["ref_gt"]
+              and r["action_pred"] == r["action_gt"])
+        obj_list = "  ".join(f"[{j}]{s}{'*' if j == r['target_gt'] else ''}{'+' if j == r['ref_gt'] else ''}"
+                             for j, s in enumerate(objs))
+        print(f"{'✓' if ok else '✗'}  L{r['complexity']}  \"{raw['instruction']}\"  "
+              f"({len(dataset._frames(raw))} gesture(s))")
+        print(f"   Objects   : {obj_list}  (* = target, + = reference)")
+        print(f"   Target    : pred [{r['target_pred']}] {name(r['target_pred'])}   "
+              f"gt [{r['target_gt']}] {name(r['target_gt'])}")
+        print(f"   Reference : pred {name(r['ref_pred'])}   gt {name(r['ref_gt'])}")
+        print(f"   Actions   : pred {''.join(r['action_pred']) or '-'}   gt {''.join(r['action_gt'])}\n")
 
-    if args.split == "val":
-        subset = val_ds
-    elif args.split == "train":
-        subset = train_ds
-    else:
-        subset = dataset
-
-    # Sample n items
-    rnd = random.Random(args.seed)
-    indices = list(range(len(subset)))
-    rnd.shuffle(indices)
-    n = min(args.n, len(indices)) if args.n > 0 else len(indices)
-    chosen = Subset(subset, indices[:n])
-
-    loader = DataLoader(chosen, batch_size=min(n, 32), collate_fn=collate_fn)
-
-    correct_obj = 0
-    total       = 0
-    total_lev   = 0.0
-
-    print(f"{'─'*72}")
-    print(f"Split: {args.split}  |  Samples: {n}")
-    print(f"{'─'*72}")
-
-    sample_idx = 0
-    for batch in loader:
-        pose        = batch["pose"].to(device)
-        objects     = batch["objects"].to(device)
-        obj_cat     = batch["obj_cat"].to(device)
-        obj_mask    = batch["obj_mask"].to(device)
-        lang_tokens = batch["lang_tokens"].to(device)
-        lang_mask   = batch["lang_mask"].to(device)
-        target_idx  = batch["target_idx"]
-
-        with torch.no_grad():
-            result = model.predict(
-                pose=pose, objects=objects, obj_cat=obj_cat,
-                lang_tokens=lang_tokens, obj_mask=obj_mask, lang_mask=lang_mask,
-                start_token_id=action_vocab.start_id,
-                end_token_id=action_vocab.end_id,
-            )
-
-        pred_obj = result["obj_idx"].cpu()
-        pred_seq = result["action_seq"].cpu()
-
-        for i in range(pose.size(0)):
-            raw   = dataset.raw_data[chosen.indices[sample_idx] if hasattr(chosen, 'indices') else sample_idx]
-            instr = raw["instruction"]
-            objs  = raw["objects"]
-            gt    = target_idx[i].item()
-            pred  = pred_obj[i].item()
-            ok    = pred == gt
-
-            correct_obj += int(ok)
-            total       += 1
-
-            # Decode action sequence
-            seq_ids  = pred_seq[i].tolist()
-            pred_act = decode_action_seq(seq_ids, action_vocab)
-            gt_act   = raw["action_sequence"]
-
-            # Format object list
-            obj_strs = [f"{o['color']} {o['shape']}" for o in objs]
-            obj_list = "  ".join(
-                f"[{j}]{s}{'*' if j == gt else ''}"
-                for j, s in enumerate(obj_strs)
-            )
-
-            status = "✓" if ok else "✗"
-            print(f"{status}  \"{instr}\"")
-            print(f"   Objects   : {obj_list}  (* = ground truth)")
-            print(f"   Predicted : [{pred}] {obj_strs[pred] if pred < len(obj_strs) else '?'}"
-                  f"  →  action: {pred_act}  (gt: {gt_act})")
-            print()
-
-            sample_idx += 1
-
-    print(f"{'─'*72}")
-    print(f"Object accuracy : {correct_obj}/{total} = {correct_obj/total:.3f}")
+    print(f"{'─' * 72}")
+    n = len(records)
+    if n:
+        for label, key in (("Target accuracy   ", "target"), ("Reference accuracy", "ref"),
+                           ("Action exact match", "action")):
+            c = sum(r[f"{key}_pred"] == r[f"{key}_gt"] for r in records)
+            print(f"{label} : {c}/{n} = {c / n:.3f}")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", required=True)
-    parser.add_argument("--data",       required=True)
-    parser.add_argument("--n",    type=int, default=20, help="0 = all")
+    parser.add_argument("--data", required=True)
+    parser.add_argument("--n", type=int, default=20, help="Number of samples (0 = all)")
     parser.add_argument("--split", default="val", choices=["val", "train", "all"])
-    parser.add_argument("--seed", type=int, default=0)
-    args = parser.parse_args()
-    run_inference(args)
+    parser.add_argument("--seed", type=int, default=0, help="Seed for sample selection")
+    run_inference(parser.parse_args())
 
 
 if __name__ == "__main__":
