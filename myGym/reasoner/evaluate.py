@@ -239,8 +239,8 @@ def plot_examples(samples, records, joint_names, path: str, n: int = 6, seed: in
         ax.xaxis.grid(True, color=GRID, linewidth=0.8)
         pos = np.array([o["position"] for o in s["objects"]])
         frames = s["poses"] if "poses" in s else [s["pose"]]
-        # Human's view: horizontal = −y (human's left is left), vertical = x
-        H = lambda p: (-p[..., 1], p[..., 0])
+        # Human's view: horizontal = y (human's left is left), vertical = −x
+        H = lambda p: (p[..., 1], -p[..., 0])
         for f_i, (frame, ls) in enumerate(zip(frames, ["-", "--"])):
             p0, p1 = np.array(frame[i_from]), np.array(frame[i_to])
             d = (p1 - p0) / (np.linalg.norm(p1 - p0) + 1e-9)
