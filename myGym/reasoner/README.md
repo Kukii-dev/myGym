@@ -35,15 +35,15 @@ python -m myGym.reasoner.generate_dataset --config $CFG --episodes 600  --seed 1
 
 # 2. training → best_reasoner.pt, final_reasoner.pt, history.json
 python -m myGym.reasoner.train --data myGym/reasoner/dataset.json \
-       --test_data myGym/reasoner/dataset_test.json --save_dir myGym/reasoner_checkpoints
+       --test_data myGym/reasoner/dataset_test.json --save_dir myGym/reasoner/checkpoints
 
 # 3. evaluation → myGym/reasoner/results/ (results.md, results.json, figures)
-python -m myGym.reasoner.evaluate --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \
+python -m myGym.reasoner.evaluate --checkpoint myGym/reasoner/checkpoints/best_reasoner.pt \
        --data myGym/reasoner/dataset_test.json myGym/reasoner/dataset_test_many_objects.json \
        --shuffle_gestures
 
 # 4. individual predictions
-python -m myGym.reasoner.infer --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \
+python -m myGym.reasoner.infer --checkpoint myGym/reasoner/checkpoints/best_reasoner.pt \
        --data myGym/reasoner/dataset_test.json --split all --n 20
 ```
 
@@ -62,7 +62,7 @@ Training options:
 
 ## Thesis analysis
 
-The checkpoints of the thesis are in `myGym/reasoner_checkpoints*/` and the outputs in
+The checkpoints of the thesis are in `myGym/reasoner/checkpoints*/` and the outputs in
 `myGym/reasoner/results*/`, so steps 3 and 4 and the commands below run without training.
 
 ```bash
@@ -70,13 +70,13 @@ The checkpoints of the thesis are in `myGym/reasoner_checkpoints*/` and the outp
 python -m myGym.reasoner.thesis_analysis --data myGym/reasoner/dataset.json --out_dir myGym/reasoner/results_rays
 
 # pointing rays, command types, list of errors, inference time → results/thesis_analysis.md
-python -m myGym.reasoner.thesis_analysis --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \
+python -m myGym.reasoner.thesis_analysis --checkpoint myGym/reasoner/checkpoints/best_reasoner.pt \
        --data myGym/reasoner/dataset_test.json myGym/reasoner/dataset_test_many_objects.json \
        --timing --out_dir myGym/reasoner/results
 
 # ablation table → results_ablation/ablation.md. Each variant is trained with one of
-# --no_ray_prior / --gesture_dropout 0 / --cat_embed_dim 64 (own --save_dir) and
-# evaluated with evaluate.py --shuffle_gestures --out_dir results_ablation/<variant>
+# --no_ray_prior / --gesture_dropout 0 / --cat_embed_dim 64 (--save_dir checkpoints_ablation/<variant>)
+# and evaluated with evaluate.py --shuffle_gestures --out_dir results_ablation/<variant>
 python -m myGym.reasoner.thesis_analysis --out_dir myGym/reasoner/results_ablation --ablation \
        "Full reasoner=myGym/reasoner/results/results.json" \
        "Without ray prior=myGym/reasoner/results_ablation/no_ray_prior/results.json" \

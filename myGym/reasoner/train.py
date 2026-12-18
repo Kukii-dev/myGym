@@ -322,7 +322,7 @@ def main():
     parser.add_argument("--max_action_len", type=int, default=16)
     parser.add_argument("--val_split", type=float, default=0.15)
     parser.add_argument("--split_seed", type=int, default=0)
-    parser.add_argument("--save_dir", type=str, default="reasoner_checkpoints")
+    parser.add_argument("--save_dir", type=str, default="myGym/reasoner/checkpoints")
     parser.add_argument("--obj_loss_weight", type=float, default=1.0)
     parser.add_argument("--ref_loss_weight", type=float, default=1.0)
     parser.add_argument("--action_loss_weight", type=float, default=1.0)

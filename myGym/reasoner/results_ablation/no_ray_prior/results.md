@@ -1,6 +1,6 @@
 # Reasoner evaluation
 
-Checkpoint: `myGym/reasoner_checkpoints_no_ray_prior/best_reasoner.pt` (epoch 12)
+Checkpoint: `myGym/reasoner/checkpoints_ablation/no_ray_prior/best_reasoner.pt` (epoch 12)
 
 
 ## dataset_test

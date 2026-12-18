@@ -1,6 +1,6 @@
 # Thesis analysis
 
-Checkpoint: `myGym/reasoner_checkpoints/best_reasoner.pt` (epoch 10)
+Checkpoint: `myGym/reasoner/checkpoints/best_reasoner.pt` (epoch 10)
 
 
 ## dataset_test (1500 samples)

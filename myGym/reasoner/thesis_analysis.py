@@ -3,7 +3,7 @@ Analyses for the Evaluation chapter of the thesis (not needed for normal use).
 
     # everything for the two test sets
     python -m myGym.reasoner.thesis_analysis \\
-        --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \\
+        --checkpoint myGym/reasoner/checkpoints/best_reasoner.pt \\
         --data myGym/reasoner/dataset_test.json myGym/reasoner/dataset_test_many_objects.json \\
         --timing --out_dir myGym/reasoner/results
 

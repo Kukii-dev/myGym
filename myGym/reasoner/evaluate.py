@@ -3,7 +3,7 @@ Evaluation of a trained Reasoner against the rule-based baselines.
 
 Usage:
     python -m myGym.reasoner.evaluate \\
-        --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \\
+        --checkpoint myGym/reasoner/checkpoints/best_reasoner.pt \\
         --data myGym/reasoner/dataset_test.json myGym/reasoner/dataset_test_many_objects.json \\
         --out_dir myGym/reasoner/results
 
