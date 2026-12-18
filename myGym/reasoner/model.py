@@ -2,7 +2,7 @@
 Reasoner Module — multimodal reasoning for object grounding and action sequencing.
 
 Architecture overview:
-  1. Encoders: HumanPoseEncoder (ST-GCN + pointing ray), ObjectSetEncoder
+  1. Encoders: HumanPoseEncoder (GCN + pointing ray), ObjectSetEncoder
      (MLP+Transformer), LanguageEncoder (Transformer)
   2. Fusion: cross-attention, language + gesture tokens query the objects
   3. Heads: target pointer, reference pointer (+ "none"), autoregressive
@@ -37,7 +37,7 @@ def _masked_softmax_pool(x: torch.Tensor, query: torch.Tensor,
 
 
 # ---------------------------------------------------------------------------
-# 1.1  Human Pose Encoder — Spatial-Temporal Graph Convolutional Network
+# Human Pose Encoder — Graph Convolutional Network
 # ---------------------------------------------------------------------------
 
 class GraphConvolution(nn.Module):
@@ -58,7 +58,7 @@ class HumanPoseEncoder(nn.Module):
     plus a gesture-order embedding and a temporal convolution over frames.
 
     Two attention distributions over the joints give the pointing ray origin and
-    tip. ray_prior=(origin_idx, tip_idx) initialises them (e.g. elbow → fingertip);
+    tip. ray_prior=(origin_idx, tip_idx) initialises them (e.g. elbow → wrist);
     both stay trainable.
 
     Input:  pose (B, T, K, 3) or (B, K, 3); pose_mask (B, T), True = padded frame
@@ -116,9 +116,23 @@ class HumanPoseEncoder(nn.Module):
         x = F.relu(self.gc2(x, self.adj))
         return self.gc3(x, self.adj)
 
-    def _pointing_ray(self, h: torch.Tensor, coords: torch.Tensor) -> Dict[str, torch.Tensor]:
+    def _ray_weights(self, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Joint attention (…, K) of the ray origin and tip."""
         a_o = torch.softmax(self.ray_origin_att(h).squeeze(-1) + self.ray_origin_bias, dim=-1)
         a_t = torch.softmax(self.ray_tip_att(h).squeeze(-1) + self.ray_tip_bias, dim=-1)
+        return a_o, a_t
+
+    @torch.no_grad()
+    def ray_attention(self, pose: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Joint attention of the ray origin and tip for every gesture, (B, T, K) each."""
+        if pose.dim() == 3:
+            pose = pose.unsqueeze(1)
+        B, T, K, C = pose.shape
+        a_o, a_t = self._ray_weights(self._joint_features(pose.reshape(B * T, K, C)))
+        return a_o.view(B, T, K), a_t.view(B, T, K)
+
+    def _pointing_ray(self, h: torch.Tensor, coords: torch.Tensor) -> Dict[str, torch.Tensor]:
+        a_o, a_t = self._ray_weights(h)
         origin = torch.bmm(a_o.unsqueeze(1), coords).squeeze(1)
         tip    = torch.bmm(a_t.unsqueeze(1), coords).squeeze(1)
         d = tip - origin
@@ -188,7 +202,7 @@ class PointingRayScorer(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 1.2  Object Set Encoder
+# Object Set Encoder
 # ---------------------------------------------------------------------------
 
 class ObjectSetEncoder(nn.Module):
@@ -244,7 +258,7 @@ class ObjectSetEncoder(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 1.3  Language Encoder
+# Language Encoder
 # ---------------------------------------------------------------------------
 
 class LanguageEncoder(nn.Module):
@@ -293,7 +307,7 @@ class LanguageEncoder(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 2.  Multimodal Cross-Attention Fusion
+# Multimodal Cross-Attention Fusion
 # ---------------------------------------------------------------------------
 
 class CrossAttentionFusion(nn.Module):
@@ -343,7 +357,7 @@ class CrossAttentionFusion(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 3.1 / 3.3  Pointer-network grounding heads (target / reference)
+# Pointer-network grounding heads (target / reference)
 # ---------------------------------------------------------------------------
 
 class PointerGroundingHead(nn.Module):
@@ -435,7 +449,7 @@ class PointerGroundingHead(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 3.2  Action Sequencer Head — Autoregressive Transformer Decoder
+# Action Sequencer Head — Autoregressive Transformer Decoder
 # ---------------------------------------------------------------------------
 
 class ActionSequencerHead(nn.Module):

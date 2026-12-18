@@ -1,10 +1,11 @@
 """
 Rule-based baselines for comparison with the learned Reasoner.
 
-  gesture_only   – target = object closest to the elbow → fingertip ray of
+  gesture_only   – target = object closest to the elbow → wrist ray of
                    gesture 1, reference = ray of gesture 2; no action sequence.
-                   (The arm ray is more reliable than the finger segment used by
-                   Human.find_object_human_is_pointing_at(): ≈0.90 vs ≈0.77.)
+                   The wrist is a standard keypoint of human pose estimators;
+                   `thesis_analysis.py` compares it with other joint pairs
+                   (fingertip, palm, finger segment, shoulder, head).
   language_only  – parses "<color>? <shape>" mentions (1st = target,
                    2nd = reference), resolves "next to" / "to the left|right of"
                    geometrically, action from the verb; ambiguity → random choice.
@@ -28,9 +29,8 @@ PICK_VERBS = {"pick", "grab"}
 LEFT_AXIS, LEFT_SIGN = 1, -1
 
 # Pointing ray joints; default pose indices for data without joint names
-RAY_FROM_JOINT, RAY_TO_JOINT = "r_elbow_base", "endeffector"
-DEFAULT_RAY_FROM, DEFAULT_RAY_TO = 13, 24
-
+RAY_FROM_JOINT, RAY_TO_JOINT = "r_elbow_base", "r_wristz"
+DEFAULT_RAY_FROM, DEFAULT_RAY_TO = 13, 17
 
 def ray_indices(joint_names: Optional[Sequence[str]]) -> Tuple[int, int]:
     if joint_names and RAY_FROM_JOINT in joint_names and RAY_TO_JOINT in joint_names:

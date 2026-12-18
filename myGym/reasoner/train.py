@@ -14,7 +14,10 @@ Metrics (overall and per complexity level):
 """
 
 import argparse
+import json
 import os
+import platform
+import time
 from collections import defaultdict
 from typing import Dict, List, Optional
 
@@ -249,7 +252,7 @@ def _fmt_level_table(by_level: Dict) -> str:
 # Model / data helpers (shared with infer.py and evaluate.py)
 # ---------------------------------------------------------------------------
 
-RAY_PRIOR_JOINTS = ("r_elbow_base", "endeffector")
+RAY_PRIOR_JOINTS = ("r_elbow_base", "r_wristz")     # elbow → wrist, see thesis_analysis.py
 
 
 def ray_prior_from(joint_names) -> Optional[tuple]:
@@ -274,6 +277,20 @@ def build_model(cfg: Dict, lang_vocab_size: int, action_vocab_size: int,
         adjacency=adjacency,
         ray_prior=ray_prior,
     )
+
+
+def hardware_info(device: torch.device) -> Dict[str, str]:
+    cpu = platform.processor() or platform.machine()
+    try:
+        with open("/proc/cpuinfo") as f:
+            cpu = next(l.split(":", 1)[1].strip() for l in f if l.startswith("model name"))
+    except (OSError, StopIteration):
+        pass
+    info = {"device": str(device), "cpu": cpu, "cpu_threads": str(torch.get_num_threads()),
+            "torch": torch.__version__}
+    if device.type == "cuda":
+        info["gpu"] = torch.cuda.get_device_name(device)
+    return info
 
 
 def split_dataset(dataset, val_split: float, seed: int):
@@ -370,7 +387,13 @@ def main():
             "joint_names": dataset.joint_names,
         }
 
+    history = {"hardware": hardware_info(device), "config": cfg, "epochs": [],
+               "best_epoch": None, "train_time_s": None}
+    history_path = os.path.join(args.save_dir, "history.json")
+    t_start = time.perf_counter()
+
     for epoch in range(1, args.epochs + 1):
+        t_epoch = time.perf_counter()
         tm = train_one_epoch(
             model, train_loader, optimizer, device, action_pad_id=pad_id,
             obj_loss_weight=args.obj_loss_weight,
@@ -379,6 +402,7 @@ def main():
             gesture_dropout_p=args.gesture_dropout,
         )
         vm = evaluate(model, val_loader, device, dataset.action_vocab, num_objects=args.max_objects)
+        lr = scheduler.get_last_lr()[0]
         scheduler.step()
 
         print(
@@ -394,9 +418,23 @@ def main():
         if score > best_score:
             best_score = score
             torch.save(ckpt_payload(epoch, vm), best_path)
+            history["best_epoch"] = epoch
             print(f"  -> Saved best model (task_success={vm['task_success']:.3f})")
 
+        history["epochs"].append({
+            "epoch": epoch, "lr": lr, "time_s": time.perf_counter() - t_epoch,
+            "train": {k: float(v) for k, v in tm.items()},
+            "val": {k: float(v) for k, v in vm.items() if k != "by_level"},
+        })
+        history["train_time_s"] = time.perf_counter() - t_start
+        with open(history_path, "w") as f:
+            json.dump(history, f, indent=1)
+
     torch.save(ckpt_payload(args.epochs, vm), os.path.join(args.save_dir, "final_reasoner.pt"))
+    hw = history["hardware"]
+    print(f"\nTraining time: {history['train_time_s'] / 60:.1f} min "
+          f"({history['train_time_s'] / args.epochs:.1f} s/epoch) on {hw['device']}, "
+          f"{hw['cpu']}, {hw['cpu_threads']} threads{', ' + hw['gpu'] if 'gpu' in hw else ''}")
 
     best = torch.load(best_path, map_location=device, weights_only=False)
     model.load_state_dict(best["model_state_dict"])

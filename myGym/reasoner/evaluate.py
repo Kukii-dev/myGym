@@ -32,7 +32,7 @@ from myGym.reasoner.infer import build_model_from_ckpt, load_checkpoint, load_ev
 from myGym.reasoner.train import predict_loader, summarize, summarize_by
 
 METHOD_LABELS = {
-    "reasoner": "Reasoner (ours)",
+    "reasoner": "Reasoner",
     "gesture_only": "Gesture only",
     "language_only": "Language only",
     "rule_fusion": "Rule fusion",
@@ -225,9 +225,10 @@ def plot_examples(samples, records, joint_names, path: str, n: int = 6, seed: in
     picks = picks[:n]
     i_from, i_to = ray_indices(joint_names)
 
-    cols = 3
+    # drawn at its final size (about one page width), so the text stays readable when printed
+    cols = 2 if len(picks) <= 4 else 3
     rows = math.ceil(len(picks) / cols)
-    fig, axes = plt.subplots(rows, cols, figsize=(4.6 * cols, 4.4 * rows), facecolor=SURFACE)
+    fig, axes = plt.subplots(rows, cols, figsize=(3.2 * cols, 3.3 * rows), facecolor=SURFACE)
     axes = np.atleast_1d(axes).ravel()
     for ax in axes[len(picks):]:
         ax.axis("off")
@@ -245,42 +246,48 @@ def plot_examples(samples, records, joint_names, path: str, n: int = 6, seed: in
             d = (p1 - p0) / (np.linalg.norm(p1 - p0) + 1e-9)
             end = p1 + d * 1.2
             hx, hy = H(np.stack([p1, end]))
-            ax.plot(hx, hy, ls, color=TEXT_2, linewidth=1.5, zorder=1,
+            ax.plot(hx, hy, ls, color=TEXT_2, linewidth=1.2, zorder=1,
                     label=f"gesture {f_i + 1}")
         for j, o in enumerate(s["objects"]):
             hx, hy = H(pos[j])
-            ax.scatter(hx, hy, s=170, marker=OBJ_MARKERS.get(o["shape"], "o"),
+            ax.scatter(hx, hy, s=80, marker=OBJ_MARKERS.get(o["shape"], "o"),
                        color=OBJ_COLORS.get(o["color"], "#777"), edgecolor=SURFACE,
-                       linewidth=2, zorder=3)
+                       linewidth=1, zorder=3)
         tx, ty = H(pos[r["target_gt"]])
-        ax.scatter(tx, ty, s=520, facecolor="none", edgecolor=TEXT, linewidth=1.6, zorder=4,
+        ax.scatter(tx, ty, s=260, facecolor="none", edgecolor=TEXT, linewidth=1.2, zorder=4,
                    label="target (gt)")
         if r["ref_gt"] >= 0:
             rx, ry = H(pos[r["ref_gt"]])
-            ax.scatter(rx, ry, s=520, facecolor="none", edgecolor=TEXT, linewidth=1.2,
+            ax.scatter(rx, ry, s=260, facecolor="none", edgecolor=TEXT, linewidth=1.0,
                        linestyle=":", zorder=4, label="reference (gt)")
         px, py = H(pos[r["target_pred"]])
-        ax.scatter(px, py, s=90, marker="x", color=TEXT, linewidth=2, zorder=5,
+        ax.scatter(px, py, s=50, marker="x", color=TEXT, linewidth=1.5, zorder=5,
                    label="target (pred)")
         ok = (r["target_pred"] == r["target_gt"] and r["ref_pred"] == r["ref_gt"]
               and r["action_pred"] == r["action_gt"])
-        xs, ys = H(pos)
-        ax.set_xlim(xs.min() - 0.15, xs.max() + 0.15)
-        ax.set_ylim(ys.min() - 0.15, ys.max() + 0.15)
+        xs, ys = H(pos)                     # same square extent in every panel
+        half = max(xs.max() - xs.min(), ys.max() - ys.min()) / 2 + 0.12
+        cx, cy = (xs.max() + xs.min()) / 2, (ys.max() + ys.min()) / 2
+        ax.set_xlim(cx - half, cx + half)
+        ax.set_ylim(cy - half, cy + half)
         ax.set_aspect("equal")
-        ax.set_xlabel("← human's left      human's right →", fontsize=8, color=TEXT_2)
-        wrapped = "\n".join(textwrap.wrap(f"\"{s['instruction']}\"", 44))
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlabel("← human's left    human's right →", fontsize=7, color=TEXT_2)
+        wrapped = "\n".join(textwrap.wrap(f"\"{s['instruction']}\"", 42))
         ax.set_title(f"{LEVEL_NAMES.get(r['complexity'], '')} · {'correct' if ok else 'error'}\n"
-                     f"{wrapped}\npred actions: {''.join(r['action_pred']) or '–'}",
-                     fontsize=8.5, color=TEXT, loc="left")
+                     f"{wrapped}\npredicted actions: {''.join(r['action_pred']) or '–'}",
+                     fontsize=8, color=TEXT, loc="left")
     uniq = {}
     for ax in axes[:len(picks)]:
         for h, l in zip(*ax.get_legend_handles_labels()):
             uniq.setdefault(l, h)
+    order = ["gesture 1", "gesture 2", "target (gt)", "reference (gt)", "target (pred)"]
+    uniq = {l: uniq[l] for l in order if l in uniq}
     fig.legend(uniq.values(), uniq.keys(), loc="lower center", ncol=len(uniq), frameon=False,
-               fontsize=9, labelcolor=TEXT)
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
-    fig.savefig(path, dpi=150, bbox_inches="tight", facecolor=SURFACE)
+               fontsize=8, labelcolor=TEXT)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.savefig(path, dpi=300, bbox_inches="tight", facecolor=SURFACE)
     plt.close(fig)
 
 

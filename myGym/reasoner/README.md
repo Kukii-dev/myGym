@@ -1,81 +1,85 @@
 # Reasoner: language + gesture integration for manipulation tasks
 
-Input: human pose (one or two pointing gestures), the objects on the table and a
-natural-language command. Output: the **target object**, the **reference /
-destination object** and the **robot action sequence** (A = approach, G = grasp,
-M = move, D = drop, W = withdraw, the myGym `AGMDW` convention).
+Input: a natural-language command, one or two pointing gestures (human pose) and the
+objects on the table. Output: the **target object**, the **reference / destination
+object** and the **robot action sequence** (A = approach, G = grasp, M = move,
+D = drop, W = withdraw).
 
 | File | Role |
 |---|---|
-| `generate_dataset.py` | Simulates `reach_gesture` episodes in myGym and records poses, objects, instruction and labels across 4 complexity levels |
-| `../envs/natural_language.py` (`GestureLanguageGenerator`) | Instruction templates, per-object shapes, left/right from the human's viewpoint |
-| `dataset.py` | JSON → tensors, shared word/attribute vocabulary, skeleton graph, pose masks |
-| `model.py` | ST-GCN pose encoder with a learned pointing ray, object-set Transformer, language Transformer, cross-attention fusion, 3 heads |
-| `train.py` | Weighted 3-head loss, per-level validation metrics, checkpoints |
-| `infer.py` | Prints predictions for individual samples |
+| `generate_dataset.py` | Simulates `reach_gesture` episodes in myGym and records poses, objects, commands and labels |
+| `../envs/natural_language.py` | Command templates and spatial relations |
+| `dataset.py` | JSON → tensors, shared word/attribute vocabulary, skeleton graph |
+| `model.py` | Pose encoder with a learned pointing ray, object and language Transformers, cross-attention fusion, 3 heads |
+| `train.py` | Training with gesture dropout; saves checkpoints and `history.json` |
+| `evaluate.py` | Model vs. baselines: tables (markdown/JSON) and figures |
+| `infer.py` | Prints the predictions for individual samples |
 | `baselines.py` | Gesture-only, language-only and rule-based fusion baselines |
-| `evaluate.py` | Model vs. baselines: markdown/JSON tables and figures |
+| `thesis_analysis.py` | Additional analyses for the thesis, not needed for normal use |
 
-## Complexity levels
+The dataset has four complexity levels: L1 basic commands, L2 shared colors,
+L3 spatial relations ("the cube to the left of the green sphere") and L4 two gestures
+(target, then destination).
 
-| Level | Scene | Gestures | Example |
-|---|---|---|---|
-| L1 basic | 3 objects, distinct colors | 1 | "pick up this red cube" |
-| L2 attributes | 3–4 objects, mixed shapes, shared colors | 1 | "point at the red sphere" (a red cube is also present) |
-| L3 relational | 3–5 objects | 1 | "pick up the cube to the left of the green sphere" |
-| L4 two-gesture | 4–5 objects | 2 (target, then destination) | "move this red cube to this green pyramid" |
+## Usage
 
-Shapes are sampled per object, so most scenes mix shapes. With probability 0.2,
-all objects in a scene share one shape.
-
-## Pipeline
-
-Run from the repository root in the `mygym` conda environment. Run the steps one at a time.
+Run from the repository root in the `mygym` conda environment, one step at a time.
 
 ```bash
+# 1. data: training set, test set, test set with more objects than in training
 CFG=myGym/configs/train_gesture_tiago.json
-
-# 1. data: train, test, and a "new task" test with more objects than seen in training
 python -m myGym.reasoner.generate_dataset --config $CFG --episodes 6000 --seed 42  --output myGym/reasoner/dataset.json
 python -m myGym.reasoner.generate_dataset --config $CFG --episodes 1500 --seed 7   --output myGym/reasoner/dataset_test.json
 python -m myGym.reasoner.generate_dataset --config $CFG --episodes 600  --seed 123 --levels 2,3,4 \
        --min_objects 6 --max_objects 7 --output myGym/reasoner/dataset_test_many_objects.json
 
-# 2. training (the best checkpoint is chosen on validation target + reference + action accuracy)
+# 2. training → best_reasoner.pt, final_reasoner.pt, history.json
 python -m myGym.reasoner.train --data myGym/reasoner/dataset.json \
        --test_data myGym/reasoner/dataset_test.json --save_dir myGym/reasoner_checkpoints
 
-# 2b. (optional) pointing ray learned from scratch instead of the elbow → fingertip init
-python -m myGym.reasoner.train --data myGym/reasoner/dataset.json --no_ray_prior \
-       --save_dir myGym/reasoner_checkpoints_noprior
-
-# 3. evaluation: tables + figures in myGym/reasoner/results/
+# 3. evaluation → myGym/reasoner/results/ (results.md, results.json, figures)
 python -m myGym.reasoner.evaluate --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \
-       --data myGym/reasoner/dataset_test.json myGym/reasoner/dataset_test_many_objects.json
+       --data myGym/reasoner/dataset_test.json myGym/reasoner/dataset_test_many_objects.json \
+       --shuffle_gestures
 
-# 4. inspect individual predictions
+# 4. individual predictions
 python -m myGym.reasoner.infer --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \
        --data myGym/reasoner/dataset_test.json --split all --n 20
 ```
 
-## How gestures are used
+`evaluate.py` reports the target, reference and action metrics and the task success of
+the model and the baselines, overall and per level. Target accuracy is also reported
+separately for *language-unique* samples (the command alone identifies the target) and
+*gesture-dependent* samples. `--shuffle_gestures` adds a run in which every sample gets
+another sample's gestures, which shows whether the model follows a gesture that
+contradicts the command.
 
-The GCN computes two attention distributions over the skeleton joints. The
-attention-weighted joint positions give the ray's origin and tip, so the
-pointing ray is an explicit output of the pose encoder. By default the
-attention is initialised at elbow → fingertip and then trained.
+Training options:
+- `--gesture_dropout 0.3` (default): 30 % of training samples get another sample's
+  gestures, so the model learns not to follow a gesture blindly.
+- `--no_ray_prior`: the pointing ray is learned from uniform joint attention instead of
+  starting at elbow → wrist.
 
-Each object is scored by its angle and distance to the ray of every gesture.
-Each grounding head selects the gesture that refers to its role (1st gesture →
-target, 2nd → destination). A gate computed from the multimodal context can
-switch the gesture term off.
+## Thesis analysis
 
-`evaluate.py` reports target accuracy separately for *language-unique* samples
-(the instruction alone identifies the target) and *gesture-dependent* samples
-(e.g. "point at this sphere" with two spheres in the scene).
+The checkpoints of the thesis are in `myGym/reasoner_checkpoints*/` and the outputs in
+`myGym/reasoner/results*/`, so steps 3 and 4 and the commands below run without training.
 
-Training uses **gesture dropout** (`--gesture_dropout 0.3`): 30 % of training
-samples receive another sample's gestures with unchanged labels. Without it the
-model follows the gesture even when the instruction unambiguously names a
-different object. `evaluate.py --shuffle_gestures` measures this by
-re-running the model with uninformative gestures.
+```bash
+# hand-defined pointing rays on the training set (no model needed) → results_rays/thesis_analysis.md
+python -m myGym.reasoner.thesis_analysis --data myGym/reasoner/dataset.json --out_dir myGym/reasoner/results_rays
+
+# pointing rays, command types, list of errors, inference time → results/thesis_analysis.md
+python -m myGym.reasoner.thesis_analysis --checkpoint myGym/reasoner_checkpoints/best_reasoner.pt \
+       --data myGym/reasoner/dataset_test.json myGym/reasoner/dataset_test_many_objects.json \
+       --timing --out_dir myGym/reasoner/results
+
+# ablation table → results_ablation/ablation.md. Each variant is trained with one of
+# --no_ray_prior / --gesture_dropout 0 / --cat_embed_dim 64 (own --save_dir) and
+# evaluated with evaluate.py --shuffle_gestures --out_dir results_ablation/<variant>
+python -m myGym.reasoner.thesis_analysis --out_dir myGym/reasoner/results_ablation --ablation \
+       "Full reasoner=myGym/reasoner/results/results.json" \
+       "Without ray prior=myGym/reasoner/results_ablation/no_ray_prior/results.json" \
+       "Without gesture dropout=myGym/reasoner/results_ablation/no_dropout/results.json" \
+       "Without shared embeddings=myGym/reasoner/results_ablation/no_shared/results.json"
+```

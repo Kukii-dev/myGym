@@ -1,0 +1,294 @@
+{
+  "dataset_test": {
+    "reasoner": {
+      "overall": {
+        "n": 1500,
+        "obj_accuracy": 0.9933333333333333,
+        "obj_f1": 0.9917911648750305,
+        "ref_accuracy": 0.9926666666666667,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.9866666666666667
+      },
+      "by_level": {
+        "1": {
+          "n": 382,
+          "obj_accuracy": 0.9973821989528796,
+          "obj_f1": 0.9973910450935364,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9973821989528796
+        },
+        "2": {
+          "n": 377,
+          "obj_accuracy": 0.9920424403183024,
+          "obj_f1": 0.9933395832777023,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9920424403183024
+        },
+        "3": {
+          "n": 381,
+          "obj_accuracy": 0.994750656167979,
+          "obj_f1": 0.9950324892997742,
+          "ref_accuracy": 0.989501312335958,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.984251968503937
+        },
+        "4": {
+          "n": 360,
+          "obj_accuracy": 0.9888888888888889,
+          "obj_f1": 0.9871126770973205,
+          "ref_accuracy": 0.9805555555555555,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9722222222222222
+        }
+      },
+      "gesture_dependent": {
+        "n": 232,
+        "obj_accuracy": 0.9612068965517241,
+        "obj_f1": 0.9489230990409852,
+        "ref_accuracy": 0.9655172413793104,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.9310344827586207
+      }
+    },
+    "gesture_only": {
+      "overall": {
+        "n": 1500,
+        "obj_accuracy": 0.9673333333333334,
+        "obj_f1": 0.960593867301941,
+        "ref_accuracy": 0.74,
+        "action_levenshtein": NaN,
+        "action_exact": NaN,
+        "task_success": NaN
+      },
+      "by_level": {
+        "1": {
+          "n": 382,
+          "obj_accuracy": 0.9842931937172775,
+          "obj_f1": 0.9843491911888123,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": NaN,
+          "action_exact": NaN,
+          "task_success": NaN
+        },
+        "2": {
+          "n": 377,
+          "obj_accuracy": 0.9734748010610079,
+          "obj_f1": 0.9765369445085526,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": NaN,
+          "action_exact": NaN,
+          "task_success": NaN
+        },
+        "3": {
+          "n": 381,
+          "obj_accuracy": 0.9553805774278216,
+          "obj_f1": 0.957838237285614,
+          "ref_accuracy": 0.0,
+          "action_levenshtein": NaN,
+          "action_exact": NaN,
+          "task_success": NaN
+        },
+        "4": {
+          "n": 360,
+          "obj_accuracy": 0.9555555555555556,
+          "obj_f1": 0.9493408441543579,
+          "ref_accuracy": 0.975,
+          "action_levenshtein": NaN,
+          "action_exact": NaN,
+          "task_success": NaN
+        }
+      },
+      "gesture_dependent": {
+        "n": 232,
+        "obj_accuracy": 0.9741379310344828,
+        "obj_f1": 0.9746621966361999,
+        "ref_accuracy": 0.728448275862069,
+        "action_levenshtein": NaN,
+        "action_exact": NaN,
+        "task_success": NaN
+      }
+    },
+    "language_only": {
+      "overall": {
+        "n": 1500,
+        "obj_accuracy": 0.906,
+        "obj_f1": 0.9023080825805664,
+        "ref_accuracy": 0.9886666666666667,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.902
+      },
+      "by_level": {
+        "1": {
+          "n": 382,
+          "obj_accuracy": 0.900523560209424,
+          "obj_f1": 0.9013318022092184,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.900523560209424
+        },
+        "2": {
+          "n": 377,
+          "obj_accuracy": 0.9018567639257294,
+          "obj_f1": 0.8985585123300552,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9018567639257294
+        },
+        "3": {
+          "n": 381,
+          "obj_accuracy": 0.884514435695538,
+          "obj_f1": 0.8735182404518127,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.884514435695538
+        },
+        "4": {
+          "n": 360,
+          "obj_accuracy": 0.9388888888888889,
+          "obj_f1": 0.9370751023292542,
+          "ref_accuracy": 0.9527777777777777,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9222222222222223
+        }
+      },
+      "gesture_dependent": {
+        "n": 232,
+        "obj_accuracy": 0.3922413793103448,
+        "obj_f1": 0.3429623991250992,
+        "ref_accuracy": 0.9353448275862069,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.375
+      }
+    },
+    "rule_fusion": {
+      "overall": {
+        "n": 1500,
+        "obj_accuracy": 0.99,
+        "obj_f1": 0.9869921326637268,
+        "ref_accuracy": 1.0,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.99
+      },
+      "by_level": {
+        "1": {
+          "n": 382,
+          "obj_accuracy": 0.9973821989528796,
+          "obj_f1": 0.9974340597788492,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9973821989528796
+        },
+        "2": {
+          "n": 377,
+          "obj_accuracy": 1.0,
+          "obj_f1": 1.0,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 1.0
+        },
+        "3": {
+          "n": 381,
+          "obj_accuracy": 0.963254593175853,
+          "obj_f1": 0.9582509636878968,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.963254593175853
+        },
+        "4": {
+          "n": 360,
+          "obj_accuracy": 1.0,
+          "obj_f1": 1.0,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 1.0
+        }
+      },
+      "gesture_dependent": {
+        "n": 232,
+        "obj_accuracy": 0.9353448275862069,
+        "obj_f1": 0.9110168933868408,
+        "ref_accuracy": 1.0,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.9353448275862069
+      }
+    },
+    "reasoner_shuffled": {
+      "overall": {
+        "n": 1500,
+        "obj_accuracy": 0.912,
+        "obj_f1": 0.9092808723449707,
+        "ref_accuracy": 0.982,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.9026666666666666
+      },
+      "by_level": {
+        "1": {
+          "n": 382,
+          "obj_accuracy": 0.9057591623036649,
+          "obj_f1": 0.9052420655886332,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9057591623036649
+        },
+        "2": {
+          "n": 377,
+          "obj_accuracy": 0.9310344827586207,
+          "obj_f1": 0.9289660453796387,
+          "ref_accuracy": 1.0,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9310344827586207
+        },
+        "3": {
+          "n": 381,
+          "obj_accuracy": 0.8713910761154856,
+          "obj_f1": 0.8645001530647278,
+          "ref_accuracy": 0.9921259842519685,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.868766404199475
+        },
+        "4": {
+          "n": 360,
+          "obj_accuracy": 0.9416666666666667,
+          "obj_f1": 0.9406534671783447,
+          "ref_accuracy": 0.9333333333333333,
+          "action_levenshtein": 0.0,
+          "action_exact": 1.0,
+          "task_success": 0.9055555555555556
+        }
+      },
+      "gesture_dependent": {
+        "n": 232,
+        "obj_accuracy": 0.5517241379310345,
+        "obj_f1": 0.5562075614929199,
+        "ref_accuracy": 0.9267241379310345,
+        "action_levenshtein": 0.0,
+        "action_exact": 1.0,
+        "task_success": 0.521551724137931
+      }
+    }
+  }
+}

@@ -1,0 +1,82 @@
+Using device: cpu
+Dataset: 6000 samples (5100 train / 900 val)
+Skeleton: 41 joints, URDF skeleton graph
+Language vocab: 39 tokens
+Action vocab:   9 tokens
+Pointing ray init: ('r_elbow_base', 'r_wristz')
+Model parameters: 1,542,543
+Epoch   1/40  loss obj=0.769 ref=0.878 act=0.216  train obj=0.704 ref=0.641  |  val obj=0.842 f1=0.803 ref=0.739 lev=0.000 exact=1.000 task=0.603
+  -> Saved best model (task_success=0.603)
+Epoch   2/40  loss obj=0.558 ref=0.482 act=0.009  train obj=0.774 ref=0.777  |  val obj=0.902 f1=0.888 ref=0.799 lev=0.000 exact=1.000 task=0.709
+  -> Saved best model (task_success=0.709)
+Epoch   3/40  loss obj=0.492 ref=0.392 act=0.004  train obj=0.804 ref=0.820  |  val obj=0.912 f1=0.892 ref=0.851 lev=0.000 exact=1.000 task=0.774
+  -> Saved best model (task_success=0.774)
+Epoch   4/40  loss obj=0.437 ref=0.322 act=0.003  train obj=0.829 ref=0.860  |  val obj=0.932 f1=0.927 ref=0.871 lev=0.000 exact=1.000 task=0.819
+  -> Saved best model (task_success=0.819)
+Epoch   5/40  loss obj=0.399 ref=0.284 act=0.002  train obj=0.843 ref=0.882  |  val obj=0.933 f1=0.916 ref=0.897 lev=0.000 exact=1.000 task=0.847
+  -> Saved best model (task_success=0.847)
+Epoch   6/40  loss obj=0.363 ref=0.233 act=0.002  train obj=0.862 ref=0.904  |  val obj=0.944 f1=0.936 ref=0.938 lev=0.000 exact=1.000 task=0.892
+  -> Saved best model (task_success=0.892)
+Epoch   7/40  loss obj=0.332 ref=0.201 act=0.002  train obj=0.872 ref=0.922  |  val obj=0.963 f1=0.960 ref=0.940 lev=0.000 exact=1.000 task=0.911
+  -> Saved best model (task_success=0.911)
+Epoch   8/40  loss obj=0.297 ref=0.167 act=0.001  train obj=0.888 ref=0.934  |  val obj=0.974 f1=0.963 ref=0.968 lev=0.000 exact=1.000 task=0.944
+  -> Saved best model (task_success=0.944)
+Epoch   9/40  loss obj=0.270 ref=0.125 act=0.001  train obj=0.901 ref=0.951  |  val obj=0.974 f1=0.965 ref=0.961 lev=0.000 exact=1.000 task=0.937
+Epoch  10/40  loss obj=0.212 ref=0.089 act=0.003  train obj=0.923 ref=0.965  |  val obj=0.983 f1=0.978 ref=0.970 lev=0.000 exact=1.000 task=0.954
+  -> Saved best model (task_success=0.954)
+Epoch  11/40  loss obj=0.195 ref=0.084 act=0.002  train obj=0.928 ref=0.967  |  val obj=0.988 f1=0.978 ref=0.976 lev=0.000 exact=1.000 task=0.964
+  -> Saved best model (task_success=0.964)
+Epoch  12/40  loss obj=0.170 ref=0.071 act=0.001  train obj=0.940 ref=0.971  |  val obj=0.987 f1=0.985 ref=0.970 lev=0.000 exact=1.000 task=0.957
+Epoch  13/40  loss obj=0.158 ref=0.068 act=0.001  train obj=0.941 ref=0.973  |  val obj=0.983 f1=0.977 ref=0.981 lev=0.000 exact=1.000 task=0.967
+  -> Saved best model (task_success=0.967)
+Epoch  14/40  loss obj=0.162 ref=0.063 act=0.000  train obj=0.942 ref=0.977  |  val obj=0.989 f1=0.988 ref=0.970 lev=0.000 exact=1.000 task=0.960
+Epoch  15/40  loss obj=0.145 ref=0.055 act=0.000  train obj=0.946 ref=0.979  |  val obj=0.993 f1=0.992 ref=0.981 lev=0.000 exact=1.000 task=0.974
+  -> Saved best model (task_success=0.974)
+Epoch  16/40  loss obj=0.130 ref=0.047 act=0.001  train obj=0.953 ref=0.982  |  val obj=0.987 f1=0.983 ref=0.978 lev=0.000 exact=1.000 task=0.967
+Epoch  17/40  loss obj=0.121 ref=0.041 act=0.000  train obj=0.957 ref=0.985  |  val obj=0.983 f1=0.977 ref=0.992 lev=0.000 exact=1.000 task=0.979
+  -> Saved best model (task_success=0.979)
+Epoch  18/40  loss obj=0.100 ref=0.029 act=0.001  train obj=0.965 ref=0.992  |  val obj=0.990 f1=0.986 ref=0.990 lev=0.000 exact=1.000 task=0.980
+  -> Saved best model (task_success=0.980)
+Epoch  19/40  loss obj=0.094 ref=0.026 act=0.000  train obj=0.969 ref=0.992  |  val obj=0.991 f1=0.985 ref=0.992 lev=0.000 exact=1.000 task=0.983
+  -> Saved best model (task_success=0.983)
+Epoch  20/40  loss obj=0.078 ref=0.020 act=0.000  train obj=0.973 ref=0.994  |  val obj=0.992 f1=0.991 ref=0.994 lev=0.000 exact=1.000 task=0.987
+  -> Saved best model (task_success=0.987)
+Epoch  21/40  loss obj=0.073 ref=0.016 act=0.002  train obj=0.976 ref=0.996  |  val obj=0.991 f1=0.990 ref=0.992 lev=0.000 exact=1.000 task=0.984
+Epoch  22/40  loss obj=0.068 ref=0.016 act=0.000  train obj=0.977 ref=0.995  |  val obj=0.993 f1=0.992 ref=0.996 lev=0.000 exact=1.000 task=0.989
+  -> Saved best model (task_success=0.989)
+Epoch  23/40  loss obj=0.056 ref=0.010 act=0.000  train obj=0.982 ref=0.998  |  val obj=0.994 f1=0.993 ref=0.998 lev=0.000 exact=1.000 task=0.992
+  -> Saved best model (task_success=0.992)
+Epoch  24/40  loss obj=0.062 ref=0.011 act=0.000  train obj=0.977 ref=0.997  |  val obj=0.992 f1=0.991 ref=0.998 lev=0.000 exact=1.000 task=0.990
+Epoch  25/40  loss obj=0.051 ref=0.009 act=0.000  train obj=0.983 ref=0.998  |  val obj=0.993 f1=0.992 ref=0.998 lev=0.000 exact=1.000 task=0.991
+Epoch  26/40  loss obj=0.054 ref=0.008 act=0.000  train obj=0.978 ref=0.998  |  val obj=0.993 f1=0.992 ref=0.996 lev=0.000 exact=1.000 task=0.989
+Epoch  27/40  loss obj=0.051 ref=0.008 act=0.000  train obj=0.982 ref=0.998  |  val obj=0.990 f1=0.989 ref=0.997 lev=0.000 exact=1.000 task=0.988
+Epoch  28/40  loss obj=0.047 ref=0.007 act=0.000  train obj=0.985 ref=0.998  |  val obj=0.988 f1=0.987 ref=0.997 lev=0.000 exact=1.000 task=0.984
+Epoch  29/40  loss obj=0.047 ref=0.006 act=0.000  train obj=0.983 ref=0.998  |  val obj=0.987 f1=0.986 ref=0.996 lev=0.000 exact=1.000 task=0.982
+Epoch  30/40  loss obj=0.040 ref=0.004 act=0.000  train obj=0.987 ref=0.999  |  val obj=0.990 f1=0.989 ref=0.997 lev=0.000 exact=1.000 task=0.987
+Epoch  31/40  loss obj=0.038 ref=0.005 act=0.000  train obj=0.987 ref=1.000  |  val obj=0.990 f1=0.987 ref=0.997 lev=0.000 exact=1.000 task=0.988
+Epoch  32/40  loss obj=0.037 ref=0.005 act=0.000  train obj=0.989 ref=0.999  |  val obj=0.988 f1=0.988 ref=0.998 lev=0.000 exact=1.000 task=0.986
+Epoch  33/40  loss obj=0.035 ref=0.005 act=0.000  train obj=0.988 ref=0.999  |  val obj=0.988 f1=0.988 ref=0.997 lev=0.000 exact=1.000 task=0.986
+Epoch  34/40  loss obj=0.037 ref=0.005 act=0.000  train obj=0.987 ref=0.999  |  val obj=0.989 f1=0.989 ref=0.997 lev=0.000 exact=1.000 task=0.987
+Epoch  35/40  loss obj=0.035 ref=0.004 act=0.000  train obj=0.988 ref=0.999  |  val obj=0.987 f1=0.985 ref=0.998 lev=0.000 exact=1.000 task=0.986
+Epoch  36/40  loss obj=0.036 ref=0.003 act=0.000  train obj=0.988 ref=1.000  |  val obj=0.990 f1=0.990 ref=0.998 lev=0.000 exact=1.000 task=0.988
+Epoch  37/40  loss obj=0.037 ref=0.005 act=0.000  train obj=0.988 ref=0.998  |  val obj=0.989 f1=0.986 ref=0.998 lev=0.000 exact=1.000 task=0.987
+Epoch  38/40  loss obj=0.033 ref=0.004 act=0.000  train obj=0.988 ref=0.999  |  val obj=0.987 f1=0.985 ref=0.998 lev=0.000 exact=1.000 task=0.986
+Epoch  39/40  loss obj=0.033 ref=0.007 act=0.000  train obj=0.990 ref=0.998  |  val obj=0.988 f1=0.986 ref=0.998 lev=0.000 exact=1.000 task=0.986
+Epoch  40/40  loss obj=0.034 ref=0.005 act=0.000  train obj=0.988 ref=0.999  |  val obj=0.988 f1=0.986 ref=0.998 lev=0.000 exact=1.000 task=0.986
+
+Training time: 8.0 min (12.1 s/epoch) on cpu, AMD Ryzen 5 9600X 6-Core Processor, 4 threads
+Training curves: myGym/reasoner_checkpoints_no_shared/training_curves.png
+
+Training complete. Best epoch 23 — validation per level:
+  level      n   obj_acc  ref_acc  act_exact  lev    task_ok
+  L1       234   1.000    1.000    1.000     0.00   1.000
+  L2       223   0.996    1.000    1.000     0.00   0.996
+  L3       214   0.986    1.000    1.000     0.00   0.986
+  L4       229   0.996    0.991    1.000     0.00   0.987
+
+Test set (myGym/reasoner/dataset_test.json, 1500 samples): obj=0.993 ref=0.993 exact=1.000 task=0.987
+  level      n   obj_acc  ref_acc  act_exact  lev    task_ok
+  L1       382   0.997    1.000    1.000     0.00   0.997
+  L2       377   0.992    1.000    1.000     0.00   0.992
+  L3       381   0.995    0.990    1.000     0.00   0.984
+  L4       360   0.989    0.981    1.000     0.00   0.972
